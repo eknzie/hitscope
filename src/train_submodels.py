@@ -1,7 +1,7 @@
 """Mood and genre models. Their predictions become inputs to the popularity model.
 
 Training songs get out-of-fold predictions: the training songs are split into five
-groups by artist, and each group is predicted by a model trained on the other four.
+groups by artist group, and each group is predicted by a model trained on the other four.
 Validation and test songs are predicted by a model trained on all training songs.
 Only validation scores are reported; test labels are never used here.
 
@@ -58,7 +58,7 @@ def train_mood(df, X, tr, va):
     y = df[MOOD_COLS].to_numpy(float)
     model = make_pipeline(SimpleImputer(), StandardScaler(),
                           RidgeCV(alphas=np.logspace(-1, 4, 12), alpha_per_target=True))
-    model, pred = fit_with_oof(model, X, y, tr, df.artist[tr])
+    model, pred = fit_with_oof(model, X, y, tr, df.artist_group[tr])
     scores = [{"target": c, "metric": "R2",
                "train_out_of_fold": r2_score(y[tr, i], pred[tr, i]),
                "validation": r2_score(y[va, i], pred[va, i])}
@@ -71,7 +71,7 @@ def train_genre(df, X, tr, va):
     Y = MultiLabelBinarizer(classes=top).fit_transform(df.genres.map(lambda gs: [g for g in gs if g in top]))
     model = make_pipeline(SimpleImputer(), StandardScaler(),
                           OneVsRestClassifier(LogisticRegression(C=0.1, max_iter=2000)))
-    model, pred = fit_with_oof(model, X, Y, tr, df.artist[tr], method="predict_proba")
+    model, pred = fit_with_oof(model, X, Y, tr, df.artist_group[tr], method="predict_proba")
 
     def auc(rows, j):
         return roc_auc_score(Y[rows, j], pred[rows, j]) if Y[rows, j].std() > 0 else np.nan

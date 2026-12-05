@@ -52,6 +52,16 @@ def score(y, p):
             "Spearman": spearmanr(y, p).correlation}
 
 
+def tier_cutoffs(y_train):
+    """Popularity scores that split the training songs into equal thirds (low, medium, high)."""
+    return np.quantile(y_train, [1 / 3, 2 / 3])
+
+
+def tier_accuracy(y, p, cutoffs):
+    """Share of songs whose predicted tier (low, medium or high) matches their true tier."""
+    return float((np.digitize(y, cutoffs) == np.digitize(p, cutoffs)).mean())
+
+
 def save_results(rows, step):
     """Adds rows (dicts with a "model" name and the score() numbers) to results/results.csv,
     replacing any earlier rows from the same step, so a script can be rerun safely."""
@@ -70,7 +80,11 @@ class FeatureBuilder:
     def fit(self, mert_layer, lyr, langs_train):
         self.pca_audio = PCA(64, random_state=0).fit(mert_layer)
         self.pca_lyric = PCA(32, random_state=0).fit(lyr)
+        # The ten most common training languages, always including the instrumental label
+        # (spelled "INTRUMENTAL" in Music4All); every other language counts as "other".
         self.langs = langs_train.value_counts().index[:10].tolist()
+        if "INTRUMENTAL" not in self.langs:
+            self.langs.append("INTRUMENTAL")
         return self
 
     def transform(self, df, mert_layer, lyr, mood, genre, genre_names):
@@ -81,8 +95,9 @@ class FeatureBuilder:
                        [f"lyric_pc{i}" for i in range(32)] + STAT_COLS),
             "mood": (mood, ["valence_pred", "energy_pred", "dance_pred"]),
             "genre": (genre, [f"genre_{g}" for g in genre_names]),
-            "language": (np.stack([(df.lang == l).to_numpy(float) for l in self.langs], 1),
-                         [f"lang_{l}" for l in self.langs]),
+            "language": (np.stack([(df.lang == l).to_numpy(float) for l in self.langs]
+                                  + [(~df.lang.isin(self.langs)).to_numpy(float)], 1),
+                         [f"lang_{l}" for l in self.langs] + ["lang_other"]),
             "length": (df[["length_sec"]].to_numpy(float), ["length_sec"]),
             "year": (df[["release"]].to_numpy(float), ["release_year"]),
         }

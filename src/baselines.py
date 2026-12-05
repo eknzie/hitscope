@@ -11,13 +11,14 @@ from sklearn.model_selection import GridSearchCV, GroupKFold
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from dataset import load_all, save_results, score
+from dataset import load_all, save_results, score, tier_accuracy, tier_cutoffs
 from features import BASIC_COLS
 
 df, mert, _ = load_all()
 tr, va = (df.split == "train").to_numpy(), (df.split == "val").to_numpy()
 y = df.popularity.to_numpy(float)
-artists = df.artist[tr]
+artists = df.artist_group[tr]
+cutoffs = tier_cutoffs(y[tr])
 
 
 def ridge(X):
@@ -31,7 +32,7 @@ def ridge(X):
 
 rows = []
 def add(name, pred, **extra):
-    rows.append({"model": name, **score(y[va], pred), **extra})
+    rows.append({"model": name, **score(y[va], pred), "tier_accuracy": tier_accuracy(y[va], pred, cutoffs), **extra})
     print(f"{name:40s} MAE {rows[-1]['MAE']:.3f}  R2 {rows[-1]['R2']:.3f}")
 
 
