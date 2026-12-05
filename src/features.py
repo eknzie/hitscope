@@ -5,7 +5,7 @@ import re
 import librosa
 import numpy as np
 
-from config import LYRIC_MODEL, MERT_NAME
+from config import LYRIC_MODEL, MERT_NAME, MERT_REVISION
 
 SR = 22050
 KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
@@ -63,17 +63,34 @@ class MertEncoder:
         import torch
         from transformers import AutoModel, Wav2Vec2FeatureExtractor
         self.torch = torch
-        self.proc = Wav2Vec2FeatureExtractor.from_pretrained(MERT_NAME, trust_remote_code=True)
-        self.model = AutoModel.from_pretrained(MERT_NAME, trust_remote_code=True).to(device).eval()
+        self.proc = Wav2Vec2FeatureExtractor.from_pretrained(
+            MERT_NAME, revision=MERT_REVISION, trust_remote_code=True)
+        self.model = AutoModel.from_pretrained(
+            MERT_NAME, revision=MERT_REVISION, trust_remote_code=True).to(device).eval()
         self.device = device
+
+        # MERT's own model code does not return the per-layer outputs with recent
+        # versions of transformers, so we record them with hooks instead. Layer 0 is
+        # the input to the first transformer layer, and layers 1 to 12 are the outputs
+        # of each transformer layer, matching the usual "hidden_states" output.
+        self._hidden = []
+        layers = self.model.encoder.layers
+        layers[0].register_forward_pre_hook(lambda module, args: self._hidden.append(args[0]))
+        for layer in layers:
+            layer.register_forward_hook(
+                lambda module, args, out: self._hidden.append(out[0] if isinstance(out, tuple) else out))
 
     def __call__(self, path):
         """Returns a (13, 768) array: the time-averaged output of every layer."""
         with self.torch.no_grad():
             y = load_clip(path, sr=24000)  # MERT expects 24 kHz audio
             x = self.proc(y, sampling_rate=24000, return_tensors="pt")["input_values"].to(self.device)
-            hidden = self.model(x, output_hidden_states=True).hidden_states
-            layers = self.torch.stack(hidden).squeeze(1)  # (13, time, 768)
+            self._hidden.clear()
+            self.model(x)
+            if len(self._hidden) != 13:
+                raise RuntimeError(f"expected 13 MERT layers, got {len(self._hidden)}")
+            layers = self.torch.stack(self._hidden).squeeze(1)  # (13, time, 768)
+            self._hidden.clear()
             return layers.mean(dim=1).cpu().numpy().astype("float16")
 
 

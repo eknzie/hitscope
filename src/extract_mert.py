@@ -23,16 +23,25 @@ def embed(enc, song_id):
 
 def main(limit=None):
     ids = pd.read_parquet(SONGS).id.tolist()
+    ids_file = CACHE / "mert_ids.csv"
+    if not limit and ids_file.exists():
+        # Keep the song order of the chunks already saved, so a rerun never mixes two orders.
+        saved = pd.read_csv(ids_file).id.tolist()
+        saved_set = set(saved)
+        new = [i for i in ids if i not in saved_set]
+        if new:
+            raise SystemExit(f"{len(new)} songs are not in {ids_file.name}; move cache/mert aside to start over.")
+        ids = saved
     enc = MertEncoder()
     if limit:
         start = time.time()
-        for i in tqdm(ids[:limit]):
-            embed(enc, i)
+        failed = sum(np.isnan(embed(enc, i)).any() for i in tqdm(ids[:limit]))
         secs = time.time() - start
-        print(f"{limit} songs took {secs:.0f} s; all {len(ids):,} would take about {secs * len(ids) / limit / 3600:.1f} h")
+        print(f"{limit} songs took {secs:.0f} s ({failed} failed); "
+              f"all {len(ids):,} would take about {secs * len(ids) / limit / 3600:.1f} h")
         return
     OUT.mkdir(exist_ok=True)
-    pd.Series(ids, name="id").to_csv(CACHE / "mert_ids.csv", index=False)
+    pd.Series(ids, name="id").to_csv(ids_file, index=False)
     for start in range(0, len(ids), CHUNK):
         out = OUT / f"{start:06d}.npy"
         if out.exists():
