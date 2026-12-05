@@ -1,0 +1,18 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Data, caches and trained models (large, and Music4All is research-licensed: never commit it)
+data/
+cache/
+models/
+*.mp3
+*.npy
+*.parquet
+
+# App and OS clutter
+.gradio/
+flagged/
+.DS_Store
