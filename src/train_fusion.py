@@ -16,7 +16,7 @@ Only validation scores are reported here; the test set is scored once, in the fi
 import json
 
 import joblib
-import lightgbm  # noqa: F401  must be imported before torch, or loading the LightGBM model crashes
+import lightgbm  # noqa: F401  imported before torch (see fusion.py)
 import numpy as np
 import pandas as pd
 import torch
@@ -25,33 +25,12 @@ from sklearn.preprocessing import StandardScaler
 
 from config import MERT_LAYER, MODELS, SEED
 from dataset import load_all, load_submodel_predictions, save_results, score, tier_accuracy
-from features import BASIC_COLS, STAT_COLS
+from fusion import INFO_GROUPS, Fusion, device, input_blocks, predict, to_tensor
 
-INFO_GROUPS = ["mood", "genre", "language", "length", "year"]
 # The first setting is the standard one; the second has stronger regularization.
 TRIES = [dict(hidden=128, dropout=0.3, lr=1e-3, weight_decay=1e-4),
          dict(hidden=128, dropout=0.5, lr=5e-4, weight_decay=1e-3)]
 BATCH, PATIENCE, MAX_EPOCHS = 512, 5, 200
-device = torch.device("mps" if torch.backends.mps.is_available() else "cpu")
-# LightGBM and PyTorch each bring their own copy of the OpenMP threading library. With both
-# loaded, PyTorch's multi-threaded CPU code can freeze, so PyTorch uses one CPU thread here
-# (the network itself trains on the GPU).
-torch.set_num_threads(1)
-
-
-class Fusion(nn.Module):
-    """Each branch compresses its inputs to `hidden` numbers; the head combines the three."""
-
-    def __init__(self, d_audio, d_lyric, d_info, hidden=128, dropout=0.3):
-        super().__init__()
-        branch = lambda d: nn.Sequential(nn.Linear(d, hidden), nn.GELU(), nn.Dropout(dropout))
-        self.audio, self.lyric, self.info = branch(d_audio), branch(d_lyric), branch(d_info)
-        self.head = nn.Sequential(nn.Linear(3 * hidden, hidden), nn.GELU(), nn.Dropout(dropout),
-                                  nn.Linear(hidden, 1))
-
-    def forward(self, a, l, m):
-        return self.head(torch.cat([self.audio(a), self.lyric(l), self.info(m)], dim=1)).squeeze(1)
-
 
 # ---------- Inputs ----------
 df, mert, lyr = load_all()
@@ -60,38 +39,21 @@ lgbm = joblib.load(MODELS / "popularity_lgbm.joblib")
 assert lgbm["layer"] == MERT_LAYER, "the LightGBM model used a different MERT layer; rerun train_popularity.py"
 layer = mert[:, MERT_LAYER]
 
-# The LightGBM table supplies the song information columns (its language list was fitted on
-# training songs) and LightGBM's own predictions for the comparison.
+# The LightGBM table supplies the song information columns and LightGBM's own predictions.
 X_lgbm, names, groups = lgbm["builder"].transform(df, layer, lyr, mood, genre, genre_names)
-info_cols = np.isin(groups, INFO_GROUPS)
-blocks = {"audio": np.hstack([df[BASIC_COLS].to_numpy(float), layer]),
-          "lyrics": np.hstack([lyr, df[STAT_COLS].to_numpy(float)]),
-          "info": X_lgbm[:, info_cols]}
+blocks = input_blocks(df, layer, lyr, X_lgbm, groups)
+info_names = [str(n) for n, g in zip(names, groups) if g in INFO_GROUPS]
 
 tr, va = (df.split == "train").to_numpy(), (df.split == "val").to_numpy()
 y = df.popularity.to_numpy(float)
 cutoffs = lgbm["tier_cutoffs"]
 scalers = {k: StandardScaler().fit(v[tr]) for k, v in blocks.items()}
-
-
-def to_tensor(name, rows):
-    """Scales one block of inputs; missing values become 0 (the training average)."""
-    x = np.nan_to_num(scalers[name].transform(blocks[name][rows]), nan=0.0)
-    return torch.tensor(x, dtype=torch.float32, device=device)
-
-
-train_x = [to_tensor(k, tr) for k in blocks]
-val_x = [to_tensor(k, va) for k in blocks]
+train_x = [to_tensor(scalers[k], v[tr]) for k, v in blocks.items()]
+val_x = [to_tensor(scalers[k], v[va]) for k, v in blocks.items()]
 train_y = torch.tensor(y[tr] / 100, dtype=torch.float32, device=device)   # popularity between 0 and 1
 print(f"Inputs: audio {blocks['audio'].shape[1]}, lyrics {blocks['lyrics'].shape[1]}, "
       f"song information {blocks['info'].shape[1]} columns; {tr.sum():,} training, {va.sum():,} validation songs; "
       f"device {device}")
-
-
-def predict(model, xs):
-    model.eval()
-    with torch.no_grad():
-        return model(*xs).cpu().numpy() * 100
 
 
 def train(hidden, dropout, lr, weight_decay):
@@ -156,7 +118,7 @@ save_results(rows, step=10)
 # ---------- Save ----------
 torch.save({"state_dict": {k: v.cpu() for k, v in best["model"].state_dict().items()},
             "dims": [x.shape[1] for x in train_x], "settings": best["settings"], "epochs": best["epochs"],
-            "layer": MERT_LAYER, "info_names": [str(n) for n in np.array(names)[info_cols]]},
+            "layer": MERT_LAYER, "info_names": info_names},
            MODELS / "fusion.pt")
 joblib.dump(scalers, MODELS / "fusion_scalers.joblib")
 (MODELS / "final_model.json").write_text(json.dumps(
