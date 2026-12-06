@@ -5,7 +5,9 @@ from scipy.stats import spearmanr
 from sklearn.decomposition import PCA
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from config import CACHE, RESULTS, SONGS
+import joblib
+
+from config import CACHE, MERT_LAYER, MODELS, RESULTS, SONGS
 from features import BASIC_COLS, STAT_COLS
 
 
@@ -43,6 +45,19 @@ def load_all():
     if (~ok).sum():
         print(f"Dropping {(~ok).sum()} songs whose MERT extraction failed")
     return df[ok].reset_index(drop=True), mert[ok], lyr[ok]
+
+
+def load_submodel_predictions(df):
+    """Returns (mood predictions (n, 3), genre probabilities (n, 20), genre names) for the songs
+    in df, matched by id. Training songs have out-of-fold predictions."""
+    mood = df[["id"]].merge(pd.read_parquet(CACHE / "mood_pred.parquet"), on="id", how="left")
+    genre = df[["id"]].merge(pd.read_parquet(CACHE / "genre_pred.parquet"), on="id", how="left")
+    assert not mood.isna().any().any() and not genre.isna().any().any(), "rerun train_submodels.py"
+    sub = joblib.load(MODELS / "genre.joblib")
+    assert sub["layer"] == MERT_LAYER, "the sub-models used a different MERT layer; rerun train_submodels.py"
+    genre_names = sub["genres"]
+    return (mood.drop(columns="id").to_numpy(float),
+            genre[[f"genre_{g}" for g in genre_names]].to_numpy(float), genre_names)
 
 
 def score(y, p):

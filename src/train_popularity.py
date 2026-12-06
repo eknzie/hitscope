@@ -16,8 +16,9 @@ import numpy as np
 import pandas as pd
 from sklearn.model_selection import GroupKFold
 
-from config import CACHE, MERT_LAYER, MODELS, RESULTS, SEED
-from dataset import FeatureBuilder, load_all, save_results, score, tier_accuracy, tier_cutoffs
+from config import MERT_LAYER, MODELS, RESULTS, SEED
+from dataset import (FeatureBuilder, load_all, load_submodel_predictions, save_results, score,
+                     tier_accuracy, tier_cutoffs)
 
 BASE = dict(min_child_samples=50, subsample=0.8, subsample_freq=1, colsample_bytree=0.5,
             random_state=SEED, verbose=-1)
@@ -32,15 +33,7 @@ GROUP_STEPS = [
 
 # ---------- Feature table ----------
 df, mert, lyr = load_all()
-mood = df[["id"]].merge(pd.read_parquet(CACHE / "mood_pred.parquet"), on="id", how="left")
-genre = df[["id"]].merge(pd.read_parquet(CACHE / "genre_pred.parquet"), on="id", how="left")
-assert (mood.id.values == df.id.values).all() and not mood.isna().any().any(), "rerun train_submodels.py"
-assert not genre.isna().any().any(), "rerun train_submodels.py"
-sub = joblib.load(MODELS / "genre.joblib")
-assert sub["layer"] == MERT_LAYER, "the sub-models used a different MERT layer; rerun train_submodels.py"
-genre_names = sub["genres"]
-mood = mood.drop(columns="id").to_numpy(float)
-genre = genre[[f"genre_{g}" for g in genre_names]].to_numpy(float)
+mood, genre, genre_names = load_submodel_predictions(df)
 
 tr, va = (df.split == "train").to_numpy(), (df.split == "val").to_numpy()
 layer = mert[:, MERT_LAYER]

@@ -40,7 +40,10 @@ python src/train_submodels.py
 # 5. Popularity model (LightGBM) with a likely range for each prediction (about 3 minutes)
 python src/train_popularity.py
 
-# 6. Prototype popularity model: train it, check it, and predict any MP3
+# 6. Three-branch neural network, compared with LightGBM and with the average of the two (under a minute)
+python src/train_fusion.py
+
+# 7. Prototype popularity model: train it, check it, and predict any MP3
 python src/prototype.py --train
 python src/prototype.py --check-val 3
 python src/prototype.py path/to/song.mp3 --year 2015 --length-sec 210
@@ -60,6 +63,7 @@ python src/prototype.py path/to/song.mp3 --year 2015 --length-sec 210
 | `src/baselines.py` | Training: baselines and a ridge model on each MERT layer |
 | `src/train_submodels.py` | Training: mood and genre models |
 | `src/train_popularity.py` | Training: the main popularity model and its likely-range models |
+| `src/train_fusion.py` | Training: the three-branch neural network, and the choice of final model |
 | `src/preliminary_baselines.py`, `src/preliminary_audio.py` | Training: first baseline and popularity models |
 | `src/prototype.py` | Training, inference and a command-line demo of the prototype model |
 
