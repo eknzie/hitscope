@@ -46,13 +46,20 @@ python src/train_fusion.py
 # 7. Final evaluation on the test set: results table, feature groups, SHAP and failures (about 1 minute)
 jupyter nbconvert --to notebook --execute --inplace notebooks/02_evaluate.ipynb
 
-# 8. Prototype popularity model: train it, check it, and predict any MP3
+# 8. Whisper check: score the model with dataset lyrics, Whisper transcripts and no lyrics (about 5 minutes, plus a 1.6 GB model download the first time)
+python src/whisper_check.py
+
+# 9. The demo app: build its lookup data once, then start it and open http://localhost:7860
+python src/build_app_data.py
+python app.py
+
+# 10. Prototype popularity model (an early command-line version): train it, check it, and predict any MP3
 python src/prototype.py --train
 python src/prototype.py --check-val 3
 python src/prototype.py path/to/song.mp3 --year 2015 --length-sec 210
 ```
 
-`extract_audio.py` and `extract_mert.py` accept `--limit N` to time a short test run first.
+`extract_audio.py` and `extract_mert.py` accept `--limit N`, and `whisper_check.py` accepts `--n N`, to time a short test run first.
 
 ## Where the code is
 
@@ -68,8 +75,11 @@ python src/prototype.py path/to/song.mp3 --year 2015 --length-sec 210
 | `src/train_popularity.py` | Training: the main popularity model and its likely-range models |
 | `src/fusion.py` | The three-branch neural network and its inputs |
 | `src/train_fusion.py` | Training: the three-branch neural network, compared with LightGBM |
+| `src/whisper_check.py` | Evaluation: lyrics transcribed by Whisper compared with the dataset's lyrics |
 | `notebooks/02_evaluate.ipynb` | Evaluation: test-set scores, feature groups, SHAP explanations and failures |
 | `src/preliminary_baselines.py`, `src/preliminary_audio.py` | Training: first baseline and popularity models |
+| `src/build_app_data.py` | Inference: the similar-songs lookup and default release year used by the app |
+| `app.py` | Demo: the Gradio app, which measures an uploaded MP3 and predicts its popularity |
 | `src/prototype.py` | Training, inference and a command-line demo of the prototype model |
 
 ## Reference
